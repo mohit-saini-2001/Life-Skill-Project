@@ -1,0 +1,87 @@
+services:
+  frontend:
+    build:
+      context: ./frontend 
+      dockerfile: Dockerfile
+    container_name: app-frontend
+    ports:
+      - "5173:5173" 
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      - VITE_HOST=0.0.0.0
+      - CHOKIDAR_USEPOLLING=true
+      - DOCKER_ENV=true
+    networks:
+      - app-network 
+    command: npm run dev -- --host
+
+  backend_base:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: backend_base
+    deploy:
+      replicas: 0
+
+  backend:
+    image: backend_base
+    container_name: app-backend
+    ports:
+      - "5000:5000" 
+    volumes:
+      - ./backend:/app/backend:rw
+    environment:
+      - FLASK_ENV=development
+      - PYTHONPATH=/app 
+    networks:
+      - app-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: app-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - app-network
+    volumes:
+      - redis_data:/data
+
+  celery_worker:
+    image: backend_base
+    container_name: app-celery-worker
+    command: celery -A backend.tasks worker --loglevel=INFO
+    volumes:
+      - ./backend:/app/backend:rw
+    environment:
+      - FLASK_ENV=development
+      - PYTHONPATH=/app
+    depends_on:
+      - backend
+      - redis
+    networks:
+      - app-network
+
+  celery-beat:
+    image: backend_base
+    container_name: app-celery-beat
+    command: celery -A backend.tasks beat --loglevel=INFO
+    volumes:
+      - ./backend:/app/backend:rw
+    environment:
+      - FLASK_ENV=development
+      - PYTHONPATH=/app
+    depends_on:
+      - backend
+      - redis
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  db_data: {}
+  redis_data: {}
